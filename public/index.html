@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Royal Flush — Multiplayer Poker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=Cinzel:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+<!-- LOBBY SCREEN -->
+<div id="lobby" class="screen active">
+  <div class="lobby-bg">
+    <div class="card-rain" id="cardRain"></div>
+  </div>
+  <div class="lobby-content">
+    <div class="logo">
+      <div class="logo-suits">♠ ♥ ♦ ♣</div>
+      <h1>Royal Flush</h1>
+      <p class="tagline">Cryptographically Fair Texas Hold'em</p>
+    </div>
+    <div class="lobby-panels">
+      <!-- Create Room -->
+      <div class="panel" id="createPanel">
+        <h2>New Table</h2>
+        <div class="avatar-picker" id="createAvatarPicker">
+          <label>Choose Avatar</label>
+          <div class="avatars"></div>
+        </div>
+        <input type="text" id="createName" placeholder="Your name" maxlength="16"/>
+        <input type="number" id="createChips" placeholder="Starting chips" value="1000" min="100" max="100000"/>
+        <div class="blind-row">
+          <input type="number" id="createSB" placeholder="Small blind" value="10" min="1"/>
+          <input type="number" id="createBB" placeholder="Big blind" value="20" min="2"/>
+        </div>
+        <button class="btn-primary" onclick="createRoom()">Create Table</button>
+      </div>
+      <!-- Join Room -->
+      <div class="panel" id="joinPanel">
+        <h2>Join Table</h2>
+        <div class="avatar-picker" id="joinAvatarPicker">
+          <label>Choose Avatar</label>
+          <div class="avatars"></div>
+        </div>
+        <input type="text" id="joinName" placeholder="Your name" maxlength="16"/>
+        <input type="text" id="joinCode" placeholder="Room code (e.g. AB12CD)" maxlength="6" style="text-transform:uppercase"/>
+        <input type="number" id="joinChips" placeholder="Starting chips" value="1000" min="100"/>
+        <button class="btn-primary" onclick="joinRoom()">Join Table</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- GAME SCREEN -->
+<div id="game" class="screen">
+  <!-- Header -->
+  <header class="game-header">
+    <div class="header-left">
+      <span class="logo-small">♠ Royal Flush</span>
+      <span id="roomCodeDisplay" class="room-code"></span>
+    </div>
+    <div class="header-center">
+      <span id="phaseLabel" class="phase-label"></span>
+      <span id="lastAction" class="last-action"></span>
+    </div>
+    <div class="header-right">
+      <button class="btn-icon" onclick="toggleStats()" title="Statistics">📊</button>
+      <button class="btn-icon" onclick="toggleProfile()" title="Edit Profile">✏️</button>
+      <button class="btn-icon" onclick="copyRoomCode()" title="Copy Room Code">🔗</button>
+      <button class="btn-icon" onclick="showBuyInDialog()" title="Buy In">💰</button>
+    </div>
+  </header>
+
+  <!-- Main Table Area -->
+  <div class="table-container">
+    <div class="felt-table" id="feltTable">
+      <!-- Dealer Button -->
+      <div class="dealer-btn" id="dealerBtn">D</div>
+
+      <!-- Community Cards -->
+      <div class="community-area">
+        <div class="community-cards" id="communityCards"></div>
+        <div class="pot-display">
+          <span class="pot-label">POT</span>
+          <span class="pot-amount" id="potAmount">0</span>
+        </div>
+      </div>
+
+      <!-- Players arranged around table -->
+      <div class="players-ring" id="playersRing"></div>
+    </div>
+  </div>
+
+  <!-- Action Panel -->
+  <div class="action-panel" id="actionPanel" style="display:none">
+    <div class="action-info">
+      <span id="actionCallAmount"></span>
+      <span id="actionCurrentBet"></span>
+    </div>
+    <div class="action-btns">
+      <button class="action-btn fold" onclick="sendAction('fold')">FOLD</button>
+      <button class="action-btn check" id="checkBtn" onclick="sendAction('check')">CHECK</button>
+      <button class="action-btn call" id="callBtn" onclick="sendAction('call')">CALL</button>
+      <div class="raise-group">
+        <button class="action-btn raise" onclick="sendRaise()">RAISE</button>
+        <div class="raise-slider-wrap">
+          <input type="range" id="raiseSlider" min="0" max="1000" step="10" value="0" oninput="updateRaiseLabel(this.value)"/>
+          <div class="raise-presets">
+            <button onclick="setRaisePct(0.5)">½ Pot</button>
+            <button onclick="setRaisePct(1)">Pot</button>
+            <button onclick="setRaisePct(2)">2× Pot</button>
+          </div>
+        </div>
+        <span class="raise-label" id="raiseLabel">0</span>
+      </div>
+      <button class="action-btn allin" onclick="sendAction('allin')">ALL IN</button>
+    </div>
+  </div>
+
+  <!-- Start/Next Round Button -->
+  <div class="round-ctrl" id="roundCtrl" style="display:none">
+    <button class="btn-primary large" id="roundBtn" onclick="handleRoundBtn()">Start Round</button>
+  </div>
+
+  <!-- Showdown overlay -->
+  <div class="showdown-overlay" id="showdownOverlay" style="display:none">
+    <div class="showdown-card">
+      <h2>🏆 Showdown</h2>
+      <div id="showdownResults"></div>
+      <div id="showdownAllHands"></div>
+    </div>
+  </div>
+</div>
+
+<!-- STATS PANEL -->
+<div class="side-panel" id="statsPanel">
+  <div class="side-panel-header">
+    <h3>📊 Statistics</h3>
+    <button onclick="toggleStats()">✕</button>
+  </div>
+  <div class="stats-content" id="statsContent"></div>
+</div>
+
+<!-- PROFILE PANEL -->
+<div class="side-panel" id="profilePanel">
+  <div class="side-panel-header">
+    <h3>✏️ Edit Profile</h3>
+    <button onclick="toggleProfile()">✕</button>
+  </div>
+  <div class="profile-content">
+    <div class="avatar-picker" id="profileAvatarPicker">
+      <label>Avatar</label>
+      <div class="avatars"></div>
+    </div>
+    <input type="text" id="profileName" placeholder="Your name" maxlength="16"/>
+    <button class="btn-primary" onclick="saveProfile()">Save</button>
+  </div>
+</div>
+
+<!-- HISTORY PANEL (slide up) -->
+<!-- <div class="history-bar" id="historyBar">
+  <div class="history-toggle" onclick="toggleHistory()">HAND HISTORY ▲</div>
+  <div class="history-list" id="historyList"></div>
+</div> -->
+
+<!-- Toast notifications -->
+<div id="toastContainer"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/game.js"></script>
+</body>
+</html>
