@@ -213,7 +213,7 @@ function updateUI(state) {
     }
 
     // Update history panel
-    renderHistory(state.history);
+    // renderHistory(state.history);
 
     // Update stats panel (if open)
     renderStats(state);
@@ -387,47 +387,104 @@ function renderShowdown(roundResult) {
     }
 }
 
-function renderHistory(history) {
-    const list = document.getElementById('historyList');
-    list.innerHTML = '';
-    if (!history) return;
-    history.slice().reverse().forEach(round => {
-        const div = document.createElement('div');
-        div.className = 'history-item';
-        const winnerNames = round.payouts.map(p => p.player.name).join(', ');
-        div.innerHTML = `
-            <span class="history-round">#${round.round}</span>
-            <span class="history-winner">🏆 ${winnerNames}</span>
-            <span class="history-pot">💰 ${round.pot}</span>
-        `;
-        list.appendChild(div);
-    });
-}
+// function renderHistory(history) {
+//     const list = document.getElementById('historyList');
+//     list.innerHTML = '';
+//     if (!history) return;
+//     history.slice().reverse().forEach(round => {
+//         const div = document.createElement('div');
+//         div.className = 'history-item';
+//         const winnerNames = round.payouts.map(p => p.player.name).join(', ');
+//         div.innerHTML = `
+//             <span class="history-round">#${round.round}</span>
+//             <span class="history-winner">🏆 ${winnerNames}</span>
+//             <span class="history-pot">💰 ${round.pot}</span>
+//         `;
+//         list.appendChild(div);
+//     });
+// }
 
 function renderStats(state) {
-    const container = document.getElementById('statsContent');
-    if (!container) return;
-    container.innerHTML = '';
-    state.players.forEach(player => {
-        const card = document.createElement('div');
-        card.className = 'stat-card';
-        card.innerHTML = `
-            <div class="stat-player-header">
-                <span class="stat-avatar">${player.avatar}</span>
-                <span class="stat-name">${player.name}</span>
-                <span class="stat-chips">${player.chips} chips</span>
-            </div>
-            <div class="stat-grid">
-                <div class="stat-item"><span class="stat-key">PLAYED</span><span class="stat-val">${player.handsPlayed || 0}</span></div>
-                <div class="stat-item"><span class="stat-key">WINS</span><span class="stat-val green">${player.wins || 0}</span></div>
-                <div class="stat-item"><span class="stat-key">LOSSES</span><span class="stat-val red">${player.losses || 0}</span></div>
-                <div class="stat-item"><span class="stat-key">BIGGEST WIN</span><span class="stat-val gold">${player.biggestWin || 0}</span></div>
-                <div class="stat-item"><span class="stat-key">BIGGEST LOSS</span><span class="stat-val red">${player.biggestLoss || 0}</span></div>
-                <div class="stat-item"><span class="stat-key">NET</span><span class="stat-val ${(player.totalWon - player.totalLost) >= 0 ? 'green' : 'red'}">${(player.totalWon - player.totalLost)}</span></div>
-            </div>
+  const container = document.getElementById('statsContent');
+  if (!container) return;
+  container.innerHTML = '';
+
+  // ---- Player stats section ----
+  const playerSection = document.createElement('div');
+  playerSection.innerHTML = '<h4 style="margin:0 0 10px 0; color:var(--gold);">Players</h4>';
+  state.players.forEach(player => {
+    const buyInLine = (player.buyInCount > 0)
+      ? `<div class="stat-item"><span class="stat-key">BUY‑INS</span><span class="stat-val gold">${player.buyInCount}×</span></div>
+         <div class="stat-item"><span class="stat-key">TOTAL IN</span><span class="stat-val">${player.totalBoughtIn || player.chips}</span></div>`
+      : '';
+
+    const card = document.createElement('div');
+    card.className = 'stat-card';
+    card.innerHTML = `
+      <div class="stat-player-header">
+        <span class="stat-avatar">${player.avatar}</span>
+        <span class="stat-name">${player.name}</span>
+        <span class="stat-chips">${player.chips} chips</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-item"><span class="stat-key">PLAYED</span><span class="stat-val">${player.handsPlayed || 0}</span></div>
+        <div class="stat-item"><span class="stat-key">WINS</span><span class="stat-val green">${player.wins || 0}</span></div>
+        <div class="stat-item"><span class="stat-key">LOSSES</span><span class="stat-val red">${player.losses || 0}</span></div>
+        <div class="stat-item"><span class="stat-key">BIGGEST WIN</span><span class="stat-val gold">${player.biggestWin || 0}</span></div>
+        <div class="stat-item"><span class="stat-key">BIGGEST LOSS</span><span class="stat-val red">${player.biggestLoss || 0}</span></div>
+        <div class="stat-item"><span class="stat-key">NET</span><span class="stat-val ${(player.totalWon - player.totalLost) >= 0 ? 'green' : 'red'}">${(player.totalWon - player.totalLost)}</span></div>
+        ${buyInLine}
+      </div>
+    `;
+    playerSection.appendChild(card);
+  });
+  container.appendChild(playerSection);
+
+  // ---- Game event log section ----
+  const eventSection = document.createElement('div');
+  eventSection.style.marginTop = '20px';
+  eventSection.innerHTML = '<h4 style="margin:0 0 10px 0; color:var(--gold);">Game Log</h4>';
+  const eventList = document.createElement('div');
+  eventList.style.maxHeight = '320px';
+  eventList.style.overflowY = 'auto';
+  eventList.style.fontSize = '0.75rem';
+
+  // Safety: ensure eventLog exists
+  const eventLog = state.eventLog || [];
+  if (eventLog.length) {
+    eventLog.forEach(ev => {
+      const evDiv = document.createElement('div');
+      evDiv.style.cssText = 'padding:6px 8px; border-bottom:1px solid var(--panel-border); display:flex; align-items:center; gap:8px;';
+      if (ev.type === 'win') {
+        evDiv.innerHTML = `
+          <span style="color:var(--gold-light);">🏆 R${ev.round}</span>
+          <span style="flex:1;">${ev.winnerName} won <b>${ev.amount}</b> chips</span>
+          <span style="color:var(--text-dim);">${ev.handName || 'High Card'}</span>
         `;
-        container.appendChild(card);
+      } else if (ev.type === 'buyin') {
+        evDiv.innerHTML = `
+          <span style="color:var(--gold);">💰 Buy‑in</span>
+          <span style="flex:1;">${ev.playerName} bought <b>${ev.amount}</b> chips</span>
+          <span style="color:var(--text-dim);">#${ev.buyInCount || ''}</span>
+        `;
+      } else if (ev.type === 'action') {
+        const actionColors = { fold: '#e74c3c', call: '#3498db', check: '#2ecc71', raise: '#f39c12', allin: '#9b59b6' };
+        const color = actionColors[ev.action] || 'var(--text)';
+        const actionLabel = ev.action === 'raise' ? `raises to ${ev.amount}` :
+                            ev.action === 'call'  ? `calls ${ev.amount}` :
+                            ev.action === 'allin' ? `goes ALL IN` : ev.action;
+        evDiv.innerHTML = `
+          <span style="color:var(--text-dim);">R${ev.round}</span>
+          <span style="flex:1;">${ev.playerName} <span style="color:${color}; font-weight:600;">${actionLabel}</span></span>
+        `;
+      }
+      eventList.appendChild(evDiv);
     });
+  } else {
+    eventList.innerHTML = '<div style="color:var(--text-dim); padding:10px;">No events yet</div>';
+  }
+  eventSection.appendChild(eventList);
+  container.appendChild(eventSection);
 }
 
 // ==================== FALLING CARDS LOBBY ====================

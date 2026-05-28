@@ -126,6 +126,7 @@ class PokerGame {
     this.minRaise = 20;
     this.roundStarterId = null;    // player index that started current betting round
     this.lastRaisePlayerId = null;
+    this.eventLog = [];   // array of strings or objects
   }
 
   addPlayer(id, name, avatar, chips = 1000) {
@@ -138,7 +139,9 @@ class PokerGame {
       sitting: true,
       wins: 0, losses: 0, handsPlayed: 0,
       biggestWin: 0, biggestLoss: 0,
-      totalWon: 0, totalLost: 0
+      totalWon: 0, totalLost: 0,
+      buyInCount: 0,          // ← ADD THIS
+      totalBoughtIn: chips    // ← ADD THIS (tracks total chips ever bought)
     });
     return true;
   }
@@ -165,6 +168,17 @@ class PokerGame {
     const maxBuyIn = 10000;
     if (player.chips + amount > maxBuyIn) return { ok: false, msg: `Cannot exceed ${maxBuyIn} chips` };
     player.chips += amount;
+    player.buyInCount++;           // ← ADD
+    player.totalBoughtIn += amount; // ← ADD
+    this.eventLog.unshift({
+      type: 'buyin',
+      playerName: player.name,
+      amount: amount,
+      buyInCount: player.buyInCount,  // ← ADD (put this after the increment)
+      timestamp: Date.now()
+    });
+    // Keep only last 100 events
+    if (this.eventLog.length > 100) this.eventLog.pop();
     return { ok: true, newChips: player.chips };
   }
 
@@ -295,12 +309,26 @@ class PokerGame {
       case 'fold':
         player.folded = true;
         this.lastAction = `${player.name} folded`;
+        this.eventLog.unshift({
+          type: 'action',
+          round: this.roundNumber,
+          playerName: player.name,
+          action: 'fold',
+          timestamp: Date.now()
+        });
         break;
 
       case 'check':
-        if (player.bet < this.currentBet) 
+        if (player.bet < this.currentBet)
           return { ok: false, msg: 'Cannot check, must call or raise' };
         this.lastAction = `${player.name} checked`;
+        this.eventLog.unshift({
+          type: 'action',
+          round: this.roundNumber,
+          playerName: player.name,
+          action: 'check',
+          timestamp: Date.now()
+        });
         break;
 
       case 'call': {
@@ -311,6 +339,14 @@ class PokerGame {
         this.pot += toCall;
         if (player.chips === 0) player.allIn = true;
         this.lastAction = `${player.name} called ${toCall}`;
+        this.eventLog.unshift({
+          type: 'action',
+          round: this.roundNumber,
+          playerName: player.name,
+          action: 'call',
+          amount: toCall,
+          timestamp: Date.now()
+        });
         break;
       }
 
@@ -319,22 +355,27 @@ class PokerGame {
         const raiseTotal = Math.max(amount, minRaiseTotal);
         const toAdd = Math.min(raiseTotal - player.bet, player.chips);
         if (toAdd <= 0) return { ok: false, msg: 'Invalid raise' };
-        
-        // Update raise amount for next min raise
+
         this.minRaise = toAdd - (this.currentBet - player.bet);
         player.chips -= toAdd;
         player.bet += toAdd;
         player.totalBet += toAdd;
         this.pot += toAdd;
         this.currentBet = player.bet;
-        
+
         if (player.chips === 0) player.allIn = true;
         this.lastAction = `${player.name} raised to ${player.bet}`;
-        
-        // ----- CHANGE #6: record who made the last raise -----
         this.lastRaisePlayerId = player.id;
-        
         result.resetBettingRound = true;
+
+        this.eventLog.unshift({
+          type: 'action',
+          round: this.roundNumber,
+          playerName: player.name,
+          action: 'raise',
+          amount: player.bet,
+          timestamp: Date.now()
+        });
         break;
       }
 
@@ -345,15 +386,21 @@ class PokerGame {
         this.pot += allInAmount;
         player.chips = 0;
         player.allIn = true;
-        
-        // If this all-in increases the current bet, treat it as a raise
+
         if (player.bet > this.currentBet) {
           this.currentBet = player.bet;
-          // ----- CHANGE #6 also for all-in raises -----
           this.lastRaisePlayerId = player.id;
           result.resetBettingRound = true;
         }
         this.lastAction = `${player.name} went all-in for ${allInAmount}`;
+        this.eventLog.unshift({
+          type: 'action',
+          round: this.roundNumber,
+          playerName: player.name,
+          action: 'allin',
+          amount: allInAmount,
+          timestamp: Date.now()
+        });
         break;
       }
 
@@ -361,9 +408,18 @@ class PokerGame {
         return { ok: false, msg: 'Unknown action' };
     }
 
+    // Trim log to last 100 events
+    if (this.eventLog.length > 100) this.eventLog.length = 100;
+
     // Advance turn after any action
     this.advanceTurn(result.resetBettingRound);
     return result;
+  }
+
+  allBetsEqual() {
+    const active = this.activePlayers().filter(p => !p.allIn && !p.folded);
+    if (active.length === 0) return true;
+    return active.every(p => p.bet === this.currentBet);
   }
 
   advanceTurn(resetRound = false) {
@@ -381,15 +437,21 @@ class PokerGame {
     }
 
     // Find current player position in active list
-    const currentIdx = active.findIndex(p => p.id === this.currentPlayerId);
-    if (currentIdx === -1) {
-      // Current player no longer active (folded?) – pick first active
-      this.currentPlayerId = active[0]?.id;
-    } else {
-      const nextIdx = (currentIdx + 1) % active.length;
-      this.currentPlayerId = active[nextIdx].id;
+    let currentIdx = active.findIndex(p => p.id === this.currentPlayerId);
+    if (currentIdx === -1) currentIdx = 0;
+    const nextIdx = (currentIdx + 1) % active.length;
+    const nextPlayerId = active[nextIdx].id;
+
+    // If the next player is the last raiser AND all bets are equal, the round is complete
+    if (this.lastRaisePlayerId && nextPlayerId === this.lastRaisePlayerId && this.allBetsEqual()) {
+      this.nextPhase();
+      return;
     }
 
+    // Move to next player
+    this.currentPlayerId = nextPlayerId;
+
+    // Check if betting round is complete after moving
     if (this.isBettingRoundComplete()) {
       this.nextPhase();
     }
@@ -502,6 +564,18 @@ class PokerGame {
 
     this.history.push(roundResult);
     if (this.history.length > 10) this.history.shift();
+    for (const payout of payouts) {
+      this.eventLog.unshift({
+        type: 'win',
+        round: this.roundNumber,
+        winnerName: payout.player.name,
+        amount: payout.amount,
+        handName: payout.handName,
+        timestamp: Date.now()
+      });
+    }
+    // Trim eventLog
+    if (this.eventLog.length > 100) this.eventLog.pop();
     return roundResult;
   }
 
@@ -546,13 +620,17 @@ class PokerGame {
       roundNumber: this.roundNumber,
       smallBlind: this.smallBlind,
       bigBlind: this.bigBlind,
+      // ← DELETE the two misplaced lines that were here
+      eventLog: this.eventLog.slice(0, 50),
       players: this.players.map(p => ({
         id: p.id, name: p.name, avatar: p.avatar, chips: p.chips, bet: p.bet,
         folded: p.folded, allIn: p.allIn, sitting: p.sitting, handCount: p.hand.length,
         hand: (p.id === requestingPlayerId || this.phase === 'showdown') ? p.hand : p.hand.map(() => null),
         wins: p.wins, losses: p.losses, handsPlayed: p.handsPlayed,
         biggestWin: p.biggestWin, biggestLoss: p.biggestLoss,
-        totalWon: p.totalWon, totalLost: p.totalLost
+        totalWon: p.totalWon, totalLost: p.totalLost,
+        buyInCount: p.buyInCount || 0,       // ← CORRECT position
+        totalBoughtIn: p.totalBoughtIn || p.chips  // ← CORRECT (p.chips not bare chips)
       })),
       history: this.history.slice(-10),
       canStart: this.canStart()
